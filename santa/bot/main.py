@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from typing import Optional
 
+from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
@@ -21,6 +24,32 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+async def start_health_server() -> Optional[web.AppRunner]:
+    """
+    Bind a minimal HTTP server on 0.0.0.0:$PORT when PORT is set
+    (needed for Render / Railway Web Services).
+    """
+    port_raw = os.getenv("PORT", "").strip()
+    if not port_raw:
+        return None
+
+    port = int(port_raw)
+
+    async def handle_health(_request: web.Request) -> web.Response:
+        return web.Response(text="Secret Santa bot is running")
+
+    app = web.Application()
+    app.router.add_get("/", handle_health)
+    app.router.add_get("/health", handle_health)
+
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, host="0.0.0.0", port=port)
+    await site.start()
+    logger.info("Health server listening on 0.0.0.0:%s", port)
+    return runner
+
+
 async def set_bot_commands(bot: Bot) -> None:
     commands = [
         BotCommand(command="start", description="Boshlash / Start"),
@@ -37,6 +66,8 @@ async def run_bot() -> None:
     config = load_config()
     db = Database(config.db_path)
     await db.init()
+
+    health_runner = await start_health_server()
 
     bot = Bot(
         token=config.bot_token,
@@ -60,6 +91,8 @@ async def run_bot() -> None:
         except asyncio.CancelledError:
             pass
         await bot.session.close()
+        if health_runner is not None:
+            await health_runner.cleanup()
 
 
 def main() -> None:
