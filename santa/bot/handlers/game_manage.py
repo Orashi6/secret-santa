@@ -16,6 +16,8 @@ from bot.handlers.common import (
     ALL_MENU_BUTTONS,
     all_lang_button_texts,
     escape,
+    extract_wishlist_from_message,
+    format_wishlist_display,
     render_game_room,
 )
 from bot.i18n import format_date_display, t
@@ -46,6 +48,13 @@ async def _safe_edit(
     disable_web_page_preview: bool = True,
 ) -> None:
     if not callback.message:
+        return
+    if callback.message.photo:
+        await callback.message.answer(
+            text,
+            reply_markup=reply_markup,
+            disable_web_page_preview=disable_web_page_preview,
+        )
         return
     try:
         await callback.message.edit_text(
@@ -177,6 +186,7 @@ async def _save_updated_wishlist(
     target_message: Message,
     user_id: int,
     wishlist: str,
+    wishlist_photo_id: str,
     state: FSMContext,
     db: Database,
     bot: Bot,
@@ -187,7 +197,12 @@ async def _save_updated_wishlist(
     game_id = int(data["game_id"])
 
     game = await db.get_game_by_id(game_id)
-    updated = await db.update_participant_profile(game_id, user_id, wishlist=wishlist)
+    updated = await db.update_participant_profile(
+        game_id,
+        user_id,
+        wishlist=wishlist,
+        wishlist_photo_id=wishlist_photo_id,
+    )
     if game is None or updated is None:
         await target_message.answer(t(lang, "game_not_found"))
         return
@@ -203,17 +218,25 @@ async def _save_updated_wishlist(
         if santa is not None:
             try:
                 santa_lang = await db.get_user_lang(santa.user_id)
-                wish_text = escape(wishlist) if wishlist else t(santa_lang, "no_wishlist")
-                await bot.send_message(
-                    santa.user_id,
-                    t(
-                        santa_lang,
-                        "wishlist_updated_notify_santa",
-                        title=escape(game.title),
-                        name=escape(updated.display_name),
-                        wishlist=wish_text,
-                    ),
+                wish_text = format_wishlist_display(wishlist, wishlist_photo_id, santa_lang)
+                notify_text = t(
+                    santa_lang,
+                    "wishlist_updated_notify_santa",
+                    title=escape(game.title),
+                    name=escape(updated.display_name),
+                    wishlist=wish_text,
                 )
+                if wishlist_photo_id and len(notify_text) <= 1024:
+                    await bot.send_photo(
+                        santa.user_id,
+                        photo=wishlist_photo_id,
+                        caption=notify_text,
+                    )
+                elif wishlist_photo_id:
+                    await bot.send_photo(santa.user_id, photo=wishlist_photo_id)
+                    await bot.send_message(santa.user_id, notify_text)
+                else:
+                    await bot.send_message(santa.user_id, notify_text)
             except TelegramAPIError as exc:
                 logger.warning("Could not notify Santa %s of wishlist update: %s", santa.user_id, exc)
 
@@ -230,8 +253,16 @@ async def process_new_wishlist(
 ) -> None:
     assert message.from_user is not None
     lang = await db.get_user_lang(message.from_user.id)
-    wishlist = (message.text or "").strip()[:500]
-    await _save_updated_wishlist(message, message.from_user.id, wishlist, state, db, bot, lang)
+    wishlist, photo_id, is_valid = extract_wishlist_from_message(message)
+    if not is_valid:
+        await message.answer(
+            t(lang, "wish_invalid_input"),
+            reply_markup=skip_or_cancel_kb(lang),
+        )
+        return
+    await _save_updated_wishlist(
+        message, message.from_user.id, wishlist, photo_id, state, db, bot, lang
+    )
 
 
 @router.callback_query(EditProfileStates.waiting_wishlist, F.data == "fsm:skip")
@@ -248,6 +279,7 @@ async def clear_wishlist(
         await _save_updated_wishlist(
             callback.message,
             callback.from_user.id,
+            "",
             "",
             state,
             db,
@@ -447,7 +479,11 @@ async def cb_draw_run(callback: CallbackQuery, db: Database, bot: Bot) -> None:
         santa_lang = await db.get_user_lang(santa.user_id)
         budget_text = escape(game.budget) if game.budget else t(santa_lang, "not_specified")
         date_text = format_date_display(game.exchange_date, santa_lang)
-        wish_text = escape(recipient.wishlist) if recipient.wishlist else t(santa_lang, "no_wishlist")
+        wish_text = format_wishlist_display(
+            recipient.wishlist,
+            recipient.wishlist_photo_id,
+            santa_lang,
+        )
 
         msg_text = t(
             santa_lang,
@@ -459,11 +495,32 @@ async def cb_draw_run(callback: CallbackQuery, db: Database, bot: Bot) -> None:
             exchange_date=date_text,
         )
         try:
-            await bot.send_message(
-                santa.user_id,
-                msg_text,
-                reply_markup=assignment_actions_kb(game_id, False, santa_lang),
-            )
+            if recipient.wishlist_photo_id and len(msg_text) <= 1024:
+                await bot.send_photo(
+                    santa.user_id,
+                    photo=recipient.wishlist_photo_id,
+                    caption=msg_text,
+                    reply_markup=assignment_actions_kb(
+                        game_id, False, santa_lang, has_wish_photo=False
+                    ),
+                )
+            elif recipient.wishlist_photo_id:
+                await bot.send_photo(santa.user_id, photo=recipient.wishlist_photo_id)
+                await bot.send_message(
+                    santa.user_id,
+                    msg_text,
+                    reply_markup=assignment_actions_kb(
+                        game_id, False, santa_lang, has_wish_photo=True
+                    ),
+                )
+            else:
+                await bot.send_message(
+                    santa.user_id,
+                    msg_text,
+                    reply_markup=assignment_actions_kb(
+                        game_id, False, santa_lang, has_wish_photo=False
+                    ),
+                )
             sent_count += 1
         except TelegramAPIError as exc:
             logger.warning("Failed to send draw result to %s: %s", santa.user_id, exc)
@@ -485,7 +542,7 @@ async def _render_recipient_card(
     game_id: int,
     user_id: int,
     lang: str,
-) -> tuple[str, bool] | None:
+) -> tuple[str, bool, bool] | None:
     game = await db.get_game_by_id(game_id)
     participant = await db.get_participant(game_id, user_id)
     recipient = await db.get_recipient_for_santa(game_id, user_id)
@@ -494,7 +551,11 @@ async def _render_recipient_card(
 
     budget_text = escape(game.budget) if game.budget else t(lang, "not_specified")
     date_text = format_date_display(game.exchange_date, lang)
-    wish_text = escape(recipient.wishlist) if recipient.wishlist else t(lang, "no_wishlist")
+    wish_text = format_wishlist_display(
+        recipient.wishlist,
+        recipient.wishlist_photo_id,
+        lang,
+    )
     gift_status_line = (
         t(lang, "gift_status_ready")
         if participant.gift_ready
@@ -511,7 +572,7 @@ async def _render_recipient_card(
         exchange_date=date_text,
         gift_status_line=gift_status_line,
     )
-    return text, participant.gift_ready
+    return text, participant.gift_ready, bool(recipient.wishlist_photo_id)
 
 
 @router.callback_query(F.data.startswith("game:recipient:"))
@@ -525,12 +586,42 @@ async def cb_view_recipient(callback: CallbackQuery, db: Database) -> None:
         await callback.answer(t(lang, "game_not_started"), show_alert=True)
         return
 
-    text, gift_ready = rendered
+    text, gift_ready, has_wish_photo = rendered
     await _safe_edit(
         callback,
         text,
-        reply_markup=assignment_actions_kb(game_id, gift_ready, lang),
+        reply_markup=assignment_actions_kb(
+            game_id, gift_ready, lang, has_wish_photo=has_wish_photo
+        ),
     )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("game:recipient_photo:"))
+async def cb_view_recipient_photo(callback: CallbackQuery, db: Database) -> None:
+    game_id = int(callback.data.split(":")[2])
+    user_id = callback.from_user.id
+    lang = await db.get_user_lang(user_id)
+
+    game = await db.get_game_by_id(game_id)
+    recipient = await db.get_recipient_for_santa(game_id, user_id)
+    if game is None or recipient is None or not recipient.wishlist_photo_id:
+        await callback.answer(t(lang, "no_wishlist"), show_alert=True)
+        return
+
+    caption = t(
+        lang,
+        "wish_photo_caption",
+        name=escape(recipient.display_name),
+        title=escape(game.title),
+    )
+    if recipient.wishlist:
+        caption = f"{caption}\n\n📝 {escape(recipient.wishlist)}"
+    if callback.message:
+        await callback.message.answer_photo(
+            photo=recipient.wishlist_photo_id,
+            caption=caption[:1024],
+        )
     await callback.answer()
 
 
@@ -571,13 +662,26 @@ async def cb_toggle_gift_card(callback: CallbackQuery, db: Database) -> None:
         return
 
     rendered = await _render_recipient_card(db, game_id, user_id, lang)
-    if rendered is not None:
-        text, gift_ready = rendered
-        await _safe_edit(
-            callback,
-            text,
-            reply_markup=assignment_actions_kb(game_id, gift_ready, lang),
-        )
+    if rendered is not None and callback.message:
+        text, gift_ready, has_wish_photo = rendered
+        if callback.message.photo:
+            kb = assignment_actions_kb(game_id, gift_ready, lang, has_wish_photo=False)
+            try:
+                if len(text) <= 1024:
+                    await callback.message.edit_caption(caption=text, reply_markup=kb)
+                else:
+                    await callback.message.edit_reply_markup(reply_markup=kb)
+            except TelegramBadRequest as exc:
+                if "message is not modified" not in str(exc).lower():
+                    raise
+        else:
+            await _safe_edit(
+                callback,
+                text,
+                reply_markup=assignment_actions_kb(
+                    game_id, gift_ready, lang, has_wish_photo=has_wish_photo
+                ),
+            )
 
     toast = t(lang, "gift_marked_ready") if new_status else t(lang, "gift_marked_pending")
     await callback.answer(toast)

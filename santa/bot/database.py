@@ -35,6 +35,7 @@ class Participant:
     user_id: int
     display_name: str
     wishlist: str
+    wishlist_photo_id: str
     recipient_user_id: Optional[int]
     gift_ready: bool
     joined_at: str
@@ -147,6 +148,7 @@ class Database:
                     user_id INTEGER NOT NULL,
                     display_name TEXT NOT NULL,
                     wishlist TEXT NOT NULL DEFAULT '',
+                    wishlist_photo_id TEXT NOT NULL DEFAULT '',
                     recipient_user_id INTEGER DEFAULT NULL,
                     gift_ready INTEGER NOT NULL DEFAULT 0,
                     joined_at TEXT NOT NULL,
@@ -170,6 +172,12 @@ class Database:
                 CREATE INDEX IF NOT EXISTS idx_games_status ON games(status);
                 """
             )
+            cur = await db.execute("PRAGMA table_info(participants)")
+            cols = {str(r[1]) for r in await cur.fetchall()}
+            if "wishlist_photo_id" not in cols:
+                await db.execute(
+                    "ALTER TABLE participants ADD COLUMN wishlist_photo_id TEXT NOT NULL DEFAULT ''"
+                )
             await db.commit()
         logger.info("Using SQLite database at %s", self.db_path)
 
@@ -219,12 +227,14 @@ class Database:
                 user_id BIGINT NOT NULL,
                 display_name TEXT NOT NULL,
                 wishlist TEXT NOT NULL DEFAULT '',
+                wishlist_photo_id TEXT NOT NULL DEFAULT '',
                 recipient_user_id BIGINT DEFAULT NULL,
                 gift_ready INTEGER NOT NULL DEFAULT 0,
                 joined_at TEXT NOT NULL,
                 UNIQUE(game_id, user_id)
             )
             """,
+            "ALTER TABLE participants ADD COLUMN IF NOT EXISTS wishlist_photo_id TEXT NOT NULL DEFAULT ''",
             """
             CREATE TABLE IF NOT EXISTS anon_messages (
                 id BIGSERIAL PRIMARY KEY,
@@ -315,6 +325,7 @@ class Database:
             user_id=int(row["user_id"]),
             display_name=str(row["display_name"]),
             wishlist=str(row["wishlist"]),
+            wishlist_photo_id=str(row.get("wishlist_photo_id") or ""),
             recipient_user_id=(
                 int(row["recipient_user_id"])
                 if row["recipient_user_id"] is not None
@@ -380,6 +391,7 @@ class Database:
         creator_id: int,
         creator_display_name: str,
         creator_wishlist: str,
+        creator_wishlist_photo_id: str = "",
     ) -> Game:
         now = _utc_now_iso()
 
@@ -418,13 +430,16 @@ class Database:
 
                     await conn.execute(
                         """
-                        INSERT INTO participants (game_id, user_id, display_name, wishlist, joined_at)
-                        VALUES ($1, $2, $3, $4, $5)
+                        INSERT INTO participants (
+                            game_id, user_id, display_name, wishlist, wishlist_photo_id, joined_at
+                        )
+                        VALUES ($1, $2, $3, $4, $5, $6)
                         """,
                         game_id,
                         creator_id,
                         creator_display_name,
                         creator_wishlist,
+                        creator_wishlist_photo_id,
                         now,
                     )
                     return self._row_to_game(dict(game_row))
@@ -454,10 +469,19 @@ class Database:
 
             await db.execute(
                 """
-                INSERT INTO participants (game_id, user_id, display_name, wishlist, joined_at)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO participants (
+                    game_id, user_id, display_name, wishlist, wishlist_photo_id, joined_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (game_id, creator_id, creator_display_name, creator_wishlist, now),
+                (
+                    game_id,
+                    creator_id,
+                    creator_display_name,
+                    creator_wishlist,
+                    creator_wishlist_photo_id,
+                    now,
+                ),
             )
             await db.commit()
 
@@ -509,14 +533,17 @@ class Database:
         user_id: int,
         display_name: str,
         wishlist: str,
+        wishlist_photo_id: str = "",
     ) -> Participant:
         now = _utc_now_iso()
         await self._execute(
             """
-            INSERT INTO participants (game_id, user_id, display_name, wishlist, joined_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO participants (
+                game_id, user_id, display_name, wishlist, wishlist_photo_id, joined_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (game_id, user_id, display_name, wishlist, now),
+            (game_id, user_id, display_name, wishlist, wishlist_photo_id, now),
         )
         participant = await self.get_participant(game_id, user_id)
         assert participant is not None
@@ -548,25 +575,25 @@ class Database:
         user_id: int,
         display_name: Optional[str] = None,
         wishlist: Optional[str] = None,
+        wishlist_photo_id: Optional[str] = None,
     ) -> Optional[Participant]:
-        if display_name is not None and wishlist is not None:
+        set_clauses: List[str] = []
+        params: List[Any] = []
+        if display_name is not None:
+            set_clauses.append("display_name = ?")
+            params.append(display_name)
+        if wishlist is not None:
+            set_clauses.append("wishlist = ?")
+            params.append(wishlist)
+        if wishlist_photo_id is not None:
+            set_clauses.append("wishlist_photo_id = ?")
+            params.append(wishlist_photo_id)
+
+        if set_clauses:
+            params.extend([game_id, user_id])
             await self._execute(
-                """
-                UPDATE participants
-                SET display_name = ?, wishlist = ?
-                WHERE game_id = ? AND user_id = ?
-                """,
-                (display_name, wishlist, game_id, user_id),
-            )
-        elif display_name is not None:
-            await self._execute(
-                "UPDATE participants SET display_name = ? WHERE game_id = ? AND user_id = ?",
-                (display_name, game_id, user_id),
-            )
-        elif wishlist is not None:
-            await self._execute(
-                "UPDATE participants SET wishlist = ? WHERE game_id = ? AND user_id = ?",
-                (wishlist, game_id, user_id),
+                f"UPDATE participants SET {', '.join(set_clauses)} WHERE game_id = ? AND user_id = ?",
+                params,
             )
         return await self.get_participant(game_id, user_id)
 

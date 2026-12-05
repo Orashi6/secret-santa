@@ -64,6 +64,7 @@ TEXTS: Dict[str, Dict[str, str]] = {
         ),
         "create_ask_wishlist": (
             "📝 <b>Wishlist</b> (qanday sovg‘a xohlaysiz yoki nimani yoqtirmaysiz?)\n"
+            "Matn yozing yoki <b>rasm (izoh bilan yoki izohsiz)</b> yuboring.\n"
             "Masalan: <i>Kitoblar, qahva, qora rang yoqadi. Shirinlik yemayman.</i>\n"
             "Yoki o‘tkazib yuboring:"
         ),
@@ -92,6 +93,7 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "name_invalid": "⚠️ Ism 2 dan 60 tagacha belgidan iborat bo‘lishi kerak. Qaytadan kiriting:",
         "join_ask_wishlist": (
             "📝 <b>Wishlist</b> yozib qoldiring (nima yoqadi / nima yoqmaydi?)\n"
+            "Matn yoki <b>rasm (izoh bilan yoki izohsiz)</b> yuborishingiz mumkin.\n"
             "Bu ma’lumot faqat sizning Maxfiy Santangizga ko‘rinadi:"
         ),
         "joined_success": (
@@ -143,7 +145,14 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "btn_finish_reveal": "🎉 Yakunlash va barchaga ochish",
         "btn_finish_quiet": "🏁 Sirni ochmasdan yakunlash",
         # Edit profile
-        "ask_new_wishlist": "📝 Yangi wishlist matnini kiriting (yoki bo‘shatish uchun «O‘tkazib yuborish» ni bosing):",
+        "ask_new_wishlist": (
+            "📝 Yangi wishlist matnini yoki <b>rasmini</b> (izoh bilan/izohsiz) yuboring "
+            "(yoki bo‘shatish uchun «O‘tkazib yuborish» ni bosing):"
+        ),
+        "wish_invalid_input": "⚠️ Iltimos, matn yoki rasm yuboring (yoki «O‘tkazib yuborish» / «Bekor qilish» ni bosing).",
+        "photo_attached": "📷 Rasm biriktirilgan",
+        "btn_view_wish_photo": "🖼 Wishlist rasmini ko‘rish",
+        "wish_photo_caption": "🖼 <b>{name}</b> — wishlist rasmi ({title})",
         "wishlist_updated": "✅ Wishlistingiz yangilandi!",
         "wishlist_updated_notify_santa": (
             "🔔 <b>{title}</b> o‘yinidagi oluvchingiz <b>{name}</b> o‘z wishlistini yangiladi:\n\n"
@@ -320,6 +329,7 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "create_ask_name": "👤 4/4. Введите ваше имя для игры (или используйте имя из Telegram):",
         "create_ask_wishlist": (
             "📝 <b>Wishlist</b> (что вы хотите получить или чего лучше не дарить?)\n"
+            "Отправьте текст или <b>фото (с подписью или без)</b>.\n"
             "Например: <i>Книги, кофе, люблю чёрный цвет. Сладкое не ем.</i>\n"
             "Или пропустите:"
         ),
@@ -347,6 +357,7 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "name_invalid": "⚠️ Имя должно содержать от 2 до 60 символов. Попробуйте снова:",
         "join_ask_wishlist": (
             "📝 Напишите ваш <b>Wishlist</b> (что нравится / что не дарить?)\n"
+            "Можно отправить текст или <b>фото (с подписью или без)</b>.\n"
             "Это увидит только ваш Тайный Санта:"
         ),
         "joined_success": (
@@ -395,7 +406,14 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "btn_finish_game": "🏁 Завершить игру",
         "btn_finish_reveal": "🎉 Завершить и раскрыть всех",
         "btn_finish_quiet": "🏁 Завершить без раскрытия",
-        "ask_new_wishlist": "📝 Введите новый текст wishlist (или нажмите «Пропустить» для очистки):",
+        "ask_new_wishlist": (
+            "📝 Отправьте новый текст или <b>фото</b> для wishlist (с подписью или без), "
+            "либо нажмите «Пропустить» для очистки:"
+        ),
+        "wish_invalid_input": "⚠️ Пожалуйста, отправьте текст или фото (либо нажмите «Пропустить» / «Отмена»).",
+        "photo_attached": "📷 Прикреплено фото",
+        "btn_view_wish_photo": "🖼 Посмотреть фото wishlist",
+        "wish_photo_caption": "🖼 <b>{name}</b> — фото wishlist ({title})",
         "wishlist_updated": "✅ Ваш wishlist обновлён!",
         "wishlist_updated_notify_santa": (
             "🔔 Ваш получатель <b>{name}</b> в игре <b>{title}</b> обновил(а) wishlist:\n\n"
@@ -566,6 +584,7 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "create_ask_name": "👤 4/4. Enter your display name for this game (or use your Telegram name):",
         "create_ask_wishlist": (
             "📝 <b>Wishlist</b> (what gifts do you like or prefer to avoid?)\n"
+            "Send text or a <b>photo (with or without caption)</b>.\n"
             "Example: <i>Books, specialty coffee, black color. No sweets please.</i>\n"
             "Or skip:"
         ),
@@ -593,6 +612,7 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "name_invalid": "⚠️ Name must be 2 to 60 characters long. Please try again:",
         "join_ask_wishlist": (
             "📝 Enter your <b>Wishlist</b> (likes / dislikes).\n"
+            "You can send text or a <b>photo (with or without caption)</b>.\n"
             "Only your Secret Santa will see this:"
         ),
         "joined_success": (
@@ -640,7 +660,14 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "btn_finish_game": "🏁 Finish game",
         "btn_finish_reveal": "🎉 Finish & reveal Santas",
         "btn_finish_quiet": "🏁 Finish without reveal",
-        "ask_new_wishlist": "📝 Send your updated wishlist (or tap Skip to clear it):",
+        "ask_new_wishlist": (
+            "📝 Send your updated wishlist as text or a <b>photo</b> (with or without caption), "
+            "or tap Skip to clear it:"
+        ),
+        "wish_invalid_input": "⚠️ Please send text or a photo (or tap Skip / Cancel).",
+        "photo_attached": "📷 Photo attached",
+        "btn_view_wish_photo": "🖼 View wishlist photo",
+        "wish_photo_caption": "🖼 <b>{name}</b> — wishlist photo ({title})",
         "wishlist_updated": "✅ Your wishlist has been updated!",
         "wishlist_updated_notify_santa": (
             "🔔 Your recipient <b>{name}</b> in <b>{title}</b> updated their wishlist:\n\n"

@@ -131,6 +131,83 @@ class TestDatabase(unittest.IsolatedAsyncioTestCase):
             "SELECT * FROM games WHERE id = $1 AND status = $2",
         )
 
+    async def test_wishlist_photo_persistence_and_migration(self) -> None:
+        from types import SimpleNamespace
+        import aiosqlite
+        from bot.handlers.common import (
+            extract_wishlist_from_message,
+            format_wishlist_display,
+        )
+
+        # Create game with photo wishlist, join with text+photo, update name only (photo preserved)
+        game = await self.db.create_game(
+            title="Photo Wish",
+            budget="",
+            exchange_date="",
+            creator_id=100,
+            creator_display_name="Aziz",
+            creator_wishlist="AirPods case",
+            creator_wishlist_photo_id="photo_file_1",
+        )
+        creator = await self.db.get_participant(game.id, 100)
+        assert creator is not None
+        self.assertEqual(creator.wishlist_photo_id, "photo_file_1")
+
+        # Updating only display_name must keep wishlist_photo_id intact
+        updated = await self.db.update_participant_profile(
+            game.id, 100, display_name="Azizbek"
+        )
+        assert updated is not None
+        self.assertEqual(updated.display_name, "Azizbek")
+        self.assertEqual(updated.wishlist_photo_id, "photo_file_1")
+
+        # Updating wishlist to text-only clears photo_id
+        updated2 = await self.db.update_participant_profile(
+            game.id, 100, wishlist="Faqat kitob", wishlist_photo_id=""
+        )
+        assert updated2 is not None
+        self.assertEqual(updated2.wishlist, "Faqat kitob")
+        self.assertEqual(updated2.wishlist_photo_id, "")
+
+        # Extract helper tests
+        photo_msg = SimpleNamespace(
+            photo=[SimpleNamespace(file_id="small"), SimpleNamespace(file_id="large_id")],
+            caption="  Krasovka  ",
+            text=None,
+        )
+        self.assertEqual(
+            extract_wishlist_from_message(photo_msg),  # type: ignore[arg-type]
+            ("Krasovka", "large_id", True),
+        )
+        self.assertIn("📷", format_wishlist_display("Krasovka", "large_id", "uz"))
+        self.assertIn("📷", format_wishlist_display("", "large_id", "uz"))
+
+        # Legacy SQLite DB without wishlist_photo_id column migrates cleanly
+        legacy_path = Path(self._tmpdir.name) / "legacy.db"
+        async with aiosqlite.connect(legacy_path) as conn:
+            await conn.executescript(
+                """
+                CREATE TABLE participants (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    game_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    display_name TEXT NOT NULL,
+                    wishlist TEXT NOT NULL DEFAULT '',
+                    recipient_user_id INTEGER DEFAULT NULL,
+                    gift_ready INTEGER NOT NULL DEFAULT 0,
+                    joined_at TEXT NOT NULL
+                );
+                """
+            )
+            await conn.commit()
+
+        legacy_db = Database(legacy_path)
+        await legacy_db.init()
+        async with aiosqlite.connect(legacy_path) as conn:
+            cur = await conn.execute("PRAGMA table_info(participants)")
+            cols = {str(r[1]) for r in await cur.fetchall()}
+        self.assertIn("wishlist_photo_id", cols)
+
 
 if __name__ == "__main__":
     unittest.main()

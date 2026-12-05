@@ -270,10 +270,25 @@ def finish_game_kb(game_id: int, lang: str) -> InlineKeyboardMarkup:
     )
 
 
-def assignment_actions_kb(game_id: int, gift_ready: bool, lang: str) -> InlineKeyboardMarkup:
+def assignment_actions_kb(
+    game_id: int,
+    gift_ready: bool,
+    lang: str,
+    has_wish_photo: bool = False,
+) -> InlineKeyboardMarkup:
     gift_btn_key = "btn_unmark_ready" if gift_ready else "btn_mark_ready"
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+    rows: List[List[InlineKeyboardButton]] = []
+    if has_wish_photo:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "btn_view_wish_photo"),
+                    callback_data=f"game:recipient_photo:{game_id}",
+                )
+            ]
+        )
+    rows.extend(
+        [
             [
                 InlineKeyboardButton(
                     text=t(lang, "btn_msg_recipient"),
@@ -294,6 +309,7 @@ def assignment_actions_kb(game_id: int, gift_ready: bool, lang: str) -> InlineKe
             ],
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def back_to_game_kb(game_id: int, lang: str) -> InlineKeyboardMarkup:

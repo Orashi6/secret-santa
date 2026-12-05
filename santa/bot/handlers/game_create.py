@@ -12,6 +12,7 @@ from bot.handlers.common import (
     ALL_MENU_BUTTONS,
     all_lang_button_texts,
     escape,
+    extract_wishlist_from_message,
     get_invite_link,
     parse_exchange_date,
 )
@@ -141,6 +142,7 @@ async def _finalize_game_creation(
     target_message: Message,
     user_id: int,
     wishlist: str,
+    wishlist_photo_id: str,
     state: FSMContext,
     db: Database,
     bot: Bot,
@@ -156,6 +158,7 @@ async def _finalize_game_creation(
         creator_id=user_id,
         creator_display_name=str(data["display_name"]),
         creator_wishlist=wishlist,
+        creator_wishlist_photo_id=wishlist_photo_id,
     )
 
     invite_link = await get_invite_link(bot, game.code)
@@ -197,8 +200,16 @@ async def process_creator_wishlist(
 ) -> None:
     assert message.from_user is not None
     lang = await db.get_user_lang(message.from_user.id)
-    wishlist = (message.text or "").strip()[:500]
-    await _finalize_game_creation(message, message.from_user.id, wishlist, state, db, bot, lang)
+    wishlist, photo_id, is_valid = extract_wishlist_from_message(message)
+    if not is_valid:
+        await message.answer(
+            t(lang, "wish_invalid_input"),
+            reply_markup=skip_or_cancel_kb(lang),
+        )
+        return
+    await _finalize_game_creation(
+        message, message.from_user.id, wishlist, photo_id, state, db, bot, lang
+    )
 
 
 @router.callback_query(CreateGameStates.waiting_wishlist, F.data == "fsm:skip")
@@ -215,6 +226,7 @@ async def skip_creator_wishlist(
         await _finalize_game_creation(
             callback.message,
             callback.from_user.id,
+            "",
             "",
             state,
             db,

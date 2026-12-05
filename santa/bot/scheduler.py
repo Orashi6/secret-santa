@@ -70,7 +70,12 @@ async def check_and_send_reminders(bot: Bot, db: Database, tz_name: str) -> int:
                 await bot.send_message(
                     santa.user_id,
                     msg_text,
-                    reply_markup=assignment_actions_kb(game.id, santa.gift_ready, lang),
+                    reply_markup=assignment_actions_kb(
+                        game.id,
+                        santa.gift_ready,
+                        lang,
+                        has_wish_photo=bool(recipient.wishlist_photo_id),
+                    ),
                 )
                 total_sent += 1
             except TelegramAPIError as exc:

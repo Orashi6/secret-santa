@@ -6,6 +6,7 @@ from typing import Optional, Set
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from aiogram import Bot
+from aiogram.types import Message
 
 from bot.database import Database, Game, Participant
 from bot.i18n import SUPPORTED_LANGS, format_date_display, t
@@ -70,6 +71,31 @@ def escape(text: str) -> str:
     return html.escape(text, quote=False)
 
 
+def extract_wishlist_from_message(message: Message) -> tuple[str, str, bool]:
+    """
+    Extract (wishlist_text, photo_file_id, is_valid) from a user message.
+    Accepts plain text or a photo (with optional caption).
+    """
+    if message.photo:
+        photo_id = message.photo[-1].file_id
+        caption = (message.caption or "").strip()[:500]
+        return caption, photo_id, True
+    text = (message.text or "").strip()
+    if text:
+        return text[:500], "", True
+    return "", "", False
+
+
+def format_wishlist_display(wishlist: str, photo_id: str, lang: str) -> str:
+    if wishlist and photo_id:
+        return f"{escape(wishlist)} ({t(lang, 'photo_attached')})"
+    if photo_id:
+        return t(lang, "photo_attached")
+    if wishlist:
+        return escape(wishlist)
+    return t(lang, "no_wishlist")
+
+
 async def render_game_room(
     bot: Bot,
     db: Database,
@@ -96,10 +122,10 @@ async def render_game_room(
             else t(lang, "gift_status_pending")
         )
 
-    my_wishlist = (
-        escape(participant.wishlist)
-        if participant.wishlist
-        else t(lang, "no_wishlist")
+    my_wishlist = format_wishlist_display(
+        participant.wishlist,
+        participant.wishlist_photo_id,
+        lang,
     )
 
     text = t(
