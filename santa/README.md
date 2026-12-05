@@ -17,11 +17,13 @@ Do‘stlar, oila yoki hamkasblar bilan **Secret Santa** o‘yinini tashkil qilis
 ## Ishga tushirish
 
 1. Telegramda [@BotFather](https://t.me/BotFather) orqali yangi bot oching va token oling.
-2. `.env.example` faylidan `.env` nusxa olib, `BOT_TOKEN` qiymatini kiriting:
+2. `.env.example` faylidan `.env` nusxa olib, `BOT_TOKEN` qiymatini kiriting (Render’da esa **Environment Variables** bo‘limiga qo‘shing):
 
 ```bash
 cp .env.example .env
 ```
+
+- **Neon PostgreSQL ulash (tavsiya etiladi, ayniqsa Render’da):** Neon’dan olingan ulanish havolasini `DATABASE_URL=postgresql://...` qilib `.env` yoki Render Environment Variables ga kiriting. `DATABASE_URL` bo‘sh bo‘lsa, bot avtomatik local SQLite (`data/secret_santa.db`) da ishlaydi.
 
 3. Kutubxonalarni o‘rnating va botni ishga tushiring:
 

@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import aiosqlite
 
 from bot.draw import generate_game_code
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -40,11 +44,77 @@ def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def convert_placeholders(sql: str) -> str:
+    """Convert SQLite '?' placeholders to PostgreSQL '$1, $2, ...' placeholders."""
+    parts = sql.split("?")
+    if len(parts) == 1:
+        return sql
+    out: List[str] = [parts[0]]
+    for idx, part in enumerate(parts[1:], start=1):
+        out.append(f"${idx}")
+        out.append(part)
+    return "".join(out)
+
+
+def normalize_postgres_dsn(raw_url: str) -> Tuple[str, Optional[str]]:
+    """
+    Normalize a Neon / PostgreSQL URL for asyncpg:
+    - Converts postgres:// -> postgresql://
+    - Removes unsupported query params like channel_binding=require
+    - Enables SSL ('require') for sslmode=require or *.neon.tech hosts
+    """
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url[len("postgres://") :]
+
+    split = urlsplit(url)
+    query_pairs = parse_qsl(split.query, keep_blank_values=True)
+
+    ssl_mode: Optional[str] = None
+    filtered_pairs: List[Tuple[str, str]] = []
+    for k, v in query_pairs:
+        key_lower = k.lower()
+        if key_lower == "sslmode":
+            ssl_mode = v.lower()
+        elif key_lower == "channel_binding":
+            # asyncpg does not accept channel_binding as a URL query option
+            continue
+        else:
+            filtered_pairs.append((k, v))
+
+    hostname = (split.hostname or "").lower()
+    ssl_arg: Optional[str] = None
+    if ssl_mode in ("require", "verify-ca", "verify-full", "prefer"):
+        ssl_arg = "require"
+    elif ssl_mode != "disable" and hostname.endswith(".neon.tech"):
+        ssl_arg = "require"
+
+    clean_query = urlencode(filtered_pairs)
+    clean_dsn = urlunsplit(
+        (split.scheme, split.netloc, split.path, clean_query, split.fragment)
+    )
+    return clean_dsn, ssl_arg
+
+
 class Database:
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, database_url: str = "") -> None:
         self.db_path = Path(db_path)
+        self.database_url = database_url.strip()
+        self.is_postgres = bool(self.database_url)
+        self._pool: Any = None
 
     async def init(self) -> None:
+        if self.is_postgres:
+            await self._init_postgres()
+        else:
+            await self._init_sqlite()
+
+    async def close(self) -> None:
+        if self._pool is not None:
+            await self._pool.close()
+            self._pool = None
+
+    async def _init_sqlite(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute("PRAGMA foreign_keys = ON;")
@@ -101,64 +171,129 @@ class Database:
                 """
             )
             await db.commit()
+        logger.info("Using SQLite database at %s", self.db_path)
 
-    # ---------- Users & Language ----------
+    async def _init_postgres(self) -> None:
+        import asyncpg
 
-    async def upsert_user(
-        self,
-        telegram_id: int,
-        username: Optional[str],
-        full_name: str,
-        default_lang: str = "uz",
-    ) -> str:
+        clean_dsn, ssl_arg = normalize_postgres_dsn(self.database_url)
+        # statement_cache_size=0 ensures compatibility with Neon's PgBouncer pooler
+        self._pool = await asyncpg.create_pool(
+            dsn=clean_dsn,
+            ssl=ssl_arg,
+            min_size=0,
+            max_size=5,
+            max_inactive_connection_lifetime=180.0,
+            command_timeout=30.0,
+            statement_cache_size=0,
+        )
+
+        ddl_statements = [
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                telegram_id BIGINT PRIMARY KEY,
+                username TEXT DEFAULT '',
+                full_name TEXT DEFAULT '',
+                lang TEXT NOT NULL DEFAULT 'uz',
+                created_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS games (
+                id BIGSERIAL PRIMARY KEY,
+                code TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                budget TEXT NOT NULL DEFAULT '',
+                exchange_date TEXT NOT NULL DEFAULT '',
+                creator_id BIGINT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'open',
+                reminded_3d INTEGER NOT NULL DEFAULT 0,
+                reminded_1d INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS participants (
+                id BIGSERIAL PRIMARY KEY,
+                game_id BIGINT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                user_id BIGINT NOT NULL,
+                display_name TEXT NOT NULL,
+                wishlist TEXT NOT NULL DEFAULT '',
+                recipient_user_id BIGINT DEFAULT NULL,
+                gift_ready INTEGER NOT NULL DEFAULT 0,
+                joined_at TEXT NOT NULL,
+                UNIQUE(game_id, user_id)
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS anon_messages (
+                id BIGSERIAL PRIMARY KEY,
+                game_id BIGINT NOT NULL REFERENCES games(id) ON DELETE CASCADE,
+                sender_user_id BIGINT NOT NULL,
+                receiver_user_id BIGINT NOT NULL,
+                direction TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_participants_game ON participants(game_id)",
+            "CREATE INDEX IF NOT EXISTS idx_participants_user ON participants(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_games_status ON games(status)",
+        ]
+
+        async with self._pool.acquire() as conn:
+            for stmt in ddl_statements:
+                await conn.execute(stmt)
+        logger.info("Connected to PostgreSQL (Neon) database")
+
+    # ---------- Internal Query Helpers ----------
+
+    async def _execute(self, sql: str, params: Sequence[Any] = ()) -> None:
+        if self.is_postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                await conn.execute(convert_placeholders(sql), *params)
+            return
+
         async with aiosqlite.connect(self.db_path) as db:
-            cursor = await db.execute(
-                "SELECT lang FROM users WHERE telegram_id = ?",
-                (telegram_id,),
-            )
-            row = await cursor.fetchone()
-            if row is None:
-                await db.execute(
-                    """
-                    INSERT INTO users (telegram_id, username, full_name, lang, created_at)
-                    VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (telegram_id, username or "", full_name, default_lang, _utc_now_iso()),
-                )
-                await db.commit()
-                return default_lang
-            await db.execute(
-                "UPDATE users SET username = ?, full_name = ? WHERE telegram_id = ?",
-                (username or "", full_name, telegram_id),
-            )
+            await db.execute("PRAGMA foreign_keys = ON;")
+            await db.execute(sql, params)
             await db.commit()
-            return str(row[0])
 
-    async def get_user_lang(self, telegram_id: int) -> str:
+    async def _fetchone(
+        self, sql: str, params: Sequence[Any] = ()
+    ) -> Optional[Mapping[str, Any]]:
+        if self.is_postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                row = await conn.fetchrow(convert_placeholders(sql), *params)
+                return dict(row) if row is not None else None
+
         async with aiosqlite.connect(self.db_path) as db:
-            cursor = await db.execute(
-                "SELECT lang FROM users WHERE telegram_id = ?",
-                (telegram_id,),
-            )
-            row = await cursor.fetchone()
-            return str(row[0]) if row else "uz"
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(sql, params)
+            row = await cur.fetchone()
+            return dict(row) if row is not None else None
 
-    async def set_user_lang(self, telegram_id: int, lang: str) -> None:
+    async def _fetchall(
+        self, sql: str, params: Sequence[Any] = ()
+    ) -> List[Mapping[str, Any]]:
+        if self.is_postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                rows = await conn.fetch(convert_placeholders(sql), *params)
+                return [dict(r) for r in rows]
+
         async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
-                """
-                INSERT INTO users (telegram_id, username, full_name, lang, created_at)
-                VALUES (?, '', '', ?, ?)
-                ON CONFLICT(telegram_id) DO UPDATE SET lang = excluded.lang
-                """,
-                (telegram_id, lang, _utc_now_iso()),
-            )
-            await db.commit()
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(sql, params)
+            rows = await cur.fetchall()
+            return [dict(r) for r in rows]
 
-    # ---------- Games ----------
+    # ---------- Row Mappers ----------
 
     @staticmethod
-    def _row_to_game(row: aiosqlite.Row) -> Game:
+    def _row_to_game(row: Mapping[str, Any]) -> Game:
         return Game(
             id=int(row["id"]),
             code=str(row["code"]),
@@ -173,7 +308,7 @@ class Database:
         )
 
     @staticmethod
-    def _row_to_participant(row: aiosqlite.Row) -> Participant:
+    def _row_to_participant(row: Mapping[str, Any]) -> Participant:
         return Participant(
             id=int(row["id"]),
             game_id=int(row["game_id"]),
@@ -189,6 +324,54 @@ class Database:
             joined_at=str(row["joined_at"]),
         )
 
+    # ---------- Users & Language ----------
+
+    async def upsert_user(
+        self,
+        telegram_id: int,
+        username: Optional[str],
+        full_name: str,
+        default_lang: str = "uz",
+    ) -> str:
+        row = await self._fetchone(
+            "SELECT lang FROM users WHERE telegram_id = ?",
+            (telegram_id,),
+        )
+        if row is None:
+            await self._execute(
+                """
+                INSERT INTO users (telegram_id, username, full_name, lang, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (telegram_id, username or "", full_name, default_lang, _utc_now_iso()),
+            )
+            return default_lang
+
+        await self._execute(
+            "UPDATE users SET username = ?, full_name = ? WHERE telegram_id = ?",
+            (username or "", full_name, telegram_id),
+        )
+        return str(row["lang"])
+
+    async def get_user_lang(self, telegram_id: int) -> str:
+        row = await self._fetchone(
+            "SELECT lang FROM users WHERE telegram_id = ?",
+            (telegram_id,),
+        )
+        return str(row["lang"]) if row else "uz"
+
+    async def set_user_lang(self, telegram_id: int, lang: str) -> None:
+        await self._execute(
+            """
+            INSERT INTO users (telegram_id, username, full_name, lang, created_at)
+            VALUES (?, '', '', ?, ?)
+            ON CONFLICT(telegram_id) DO UPDATE SET lang = EXCLUDED.lang
+            """,
+            (telegram_id, lang, _utc_now_iso()),
+        )
+
+    # ---------- Games ----------
+
     async def create_game(
         self,
         title: str,
@@ -199,6 +382,53 @@ class Database:
         creator_wishlist: str,
     ) -> Game:
         now = _utc_now_iso()
+
+        if self.is_postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                async with conn.transaction():
+                    code = ""
+                    for _ in range(20):
+                        candidate = generate_game_code()
+                        exists = await conn.fetchval(
+                            "SELECT 1 FROM games WHERE code = $1",
+                            candidate,
+                        )
+                        if exists is None:
+                            code = candidate
+                            break
+                    if not code:
+                        raise RuntimeError("Could not generate a unique game code.")
+
+                    game_row = await conn.fetchrow(
+                        """
+                        INSERT INTO games (code, title, budget, exchange_date, creator_id, status, created_at)
+                        VALUES ($1, $2, $3, $4, $5, 'open', $6)
+                        RETURNING *
+                        """,
+                        code,
+                        title,
+                        budget,
+                        exchange_date,
+                        creator_id,
+                        now,
+                    )
+                    assert game_row is not None
+                    game_id = int(game_row["id"])
+
+                    await conn.execute(
+                        """
+                        INSERT INTO participants (game_id, user_id, display_name, wishlist, joined_at)
+                        VALUES ($1, $2, $3, $4, $5)
+                        """,
+                        game_id,
+                        creator_id,
+                        creator_display_name,
+                        creator_wishlist,
+                        now,
+                    )
+                    return self._row_to_game(dict(game_row))
+
         async with aiosqlite.connect(self.db_path) as db:
             db.row_factory = aiosqlite.Row
             await db.execute("PRAGMA foreign_keys = ON;")
@@ -234,56 +464,42 @@ class Database:
             cur = await db.execute("SELECT * FROM games WHERE id = ?", (game_id,))
             row = await cur.fetchone()
             assert row is not None
-            return self._row_to_game(row)
+            return self._row_to_game(dict(row))
 
     async def get_game_by_id(self, game_id: int) -> Optional[Game]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute("SELECT * FROM games WHERE id = ?", (game_id,))
-            row = await cur.fetchone()
-            return self._row_to_game(row) if row else None
+        row = await self._fetchone("SELECT * FROM games WHERE id = ?", (game_id,))
+        return self._row_to_game(row) if row else None
 
     async def get_game_by_code(self, code: str) -> Optional[Game]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                "SELECT * FROM games WHERE UPPER(code) = UPPER(?)",
-                (code.strip(),),
-            )
-            row = await cur.fetchone()
-            return self._row_to_game(row) if row else None
+        row = await self._fetchone(
+            "SELECT * FROM games WHERE UPPER(code) = UPPER(?)",
+            (code.strip(),),
+        )
+        return self._row_to_game(row) if row else None
 
     async def get_user_games(self, user_id: int) -> List[Game]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                """
-                SELECT g.*
-                FROM games g
-                INNER JOIN participants p ON p.game_id = g.id
-                WHERE p.user_id = ?
-                ORDER BY
-                    CASE g.status WHEN 'started' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
-                    g.id DESC
-                """,
-                (user_id,),
-            )
-            rows = await cur.fetchall()
-            return [self._row_to_game(row) for row in rows]
+        rows = await self._fetchall(
+            """
+            SELECT g.*
+            FROM games g
+            INNER JOIN participants p ON p.game_id = g.id
+            WHERE p.user_id = ?
+            ORDER BY
+                CASE g.status WHEN 'started' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
+                g.id DESC
+            """,
+            (user_id,),
+        )
+        return [self._row_to_game(row) for row in rows]
 
     async def delete_game(self, game_id: int) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute("PRAGMA foreign_keys = ON;")
-            await db.execute("DELETE FROM games WHERE id = ?", (game_id,))
-            await db.commit()
+        await self._execute("DELETE FROM games WHERE id = ?", (game_id,))
 
     async def finish_game(self, game_id: int) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
-                "UPDATE games SET status = 'finished' WHERE id = ?",
-                (game_id,),
-            )
-            await db.commit()
+        await self._execute(
+            "UPDATE games SET status = 'finished' WHERE id = ?",
+            (game_id,),
+        )
 
     # ---------- Participants ----------
 
@@ -295,52 +511,36 @@ class Database:
         wishlist: str,
     ) -> Participant:
         now = _utc_now_iso()
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            await db.execute("PRAGMA foreign_keys = ON;")
-            await db.execute(
-                """
-                INSERT INTO participants (game_id, user_id, display_name, wishlist, joined_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (game_id, user_id, display_name, wishlist, now),
-            )
-            await db.commit()
-            cur = await db.execute(
-                "SELECT * FROM participants WHERE game_id = ? AND user_id = ?",
-                (game_id, user_id),
-            )
-            row = await cur.fetchone()
-            assert row is not None
-            return self._row_to_participant(row)
+        await self._execute(
+            """
+            INSERT INTO participants (game_id, user_id, display_name, wishlist, joined_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (game_id, user_id, display_name, wishlist, now),
+        )
+        participant = await self.get_participant(game_id, user_id)
+        assert participant is not None
+        return participant
 
     async def get_participant(self, game_id: int, user_id: int) -> Optional[Participant]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                "SELECT * FROM participants WHERE game_id = ? AND user_id = ?",
-                (game_id, user_id),
-            )
-            row = await cur.fetchone()
-            return self._row_to_participant(row) if row else None
+        row = await self._fetchone(
+            "SELECT * FROM participants WHERE game_id = ? AND user_id = ?",
+            (game_id, user_id),
+        )
+        return self._row_to_participant(row) if row else None
 
     async def get_participants(self, game_id: int) -> List[Participant]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                "SELECT * FROM participants WHERE game_id = ? ORDER BY id ASC",
-                (game_id,),
-            )
-            rows = await cur.fetchall()
-            return [self._row_to_participant(row) for row in rows]
+        rows = await self._fetchall(
+            "SELECT * FROM participants WHERE game_id = ? ORDER BY id ASC",
+            (game_id,),
+        )
+        return [self._row_to_participant(row) for row in rows]
 
     async def remove_participant(self, game_id: int, user_id: int) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
-                "DELETE FROM participants WHERE game_id = ? AND user_id = ?",
-                (game_id, user_id),
-            )
-            await db.commit()
+        await self._execute(
+            "DELETE FROM participants WHERE game_id = ? AND user_id = ?",
+            (game_id, user_id),
+        )
 
     async def update_participant_profile(
         self,
@@ -349,51 +549,40 @@ class Database:
         display_name: Optional[str] = None,
         wishlist: Optional[str] = None,
     ) -> Optional[Participant]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            if display_name is not None and wishlist is not None:
-                await db.execute(
-                    """
-                    UPDATE participants
-                    SET display_name = ?, wishlist = ?
-                    WHERE game_id = ? AND user_id = ?
-                    """,
-                    (display_name, wishlist, game_id, user_id),
-                )
-            elif display_name is not None:
-                await db.execute(
-                    "UPDATE participants SET display_name = ? WHERE game_id = ? AND user_id = ?",
-                    (display_name, game_id, user_id),
-                )
-            elif wishlist is not None:
-                await db.execute(
-                    "UPDATE participants SET wishlist = ? WHERE game_id = ? AND user_id = ?",
-                    (wishlist, game_id, user_id),
-                )
-            await db.commit()
-            cur = await db.execute(
-                "SELECT * FROM participants WHERE game_id = ? AND user_id = ?",
-                (game_id, user_id),
+        if display_name is not None and wishlist is not None:
+            await self._execute(
+                """
+                UPDATE participants
+                SET display_name = ?, wishlist = ?
+                WHERE game_id = ? AND user_id = ?
+                """,
+                (display_name, wishlist, game_id, user_id),
             )
-            row = await cur.fetchone()
-            return self._row_to_participant(row) if row else None
+        elif display_name is not None:
+            await self._execute(
+                "UPDATE participants SET display_name = ? WHERE game_id = ? AND user_id = ?",
+                (display_name, game_id, user_id),
+            )
+        elif wishlist is not None:
+            await self._execute(
+                "UPDATE participants SET wishlist = ? WHERE game_id = ? AND user_id = ?",
+                (wishlist, game_id, user_id),
+            )
+        return await self.get_participant(game_id, user_id)
 
     async def toggle_gift_ready(self, game_id: int, user_id: int) -> Optional[bool]:
-        async with aiosqlite.connect(self.db_path) as db:
-            cur = await db.execute(
-                "SELECT gift_ready FROM participants WHERE game_id = ? AND user_id = ?",
-                (game_id, user_id),
-            )
-            row = await cur.fetchone()
-            if row is None:
-                return None
-            new_value = 0 if int(row[0]) else 1
-            await db.execute(
-                "UPDATE participants SET gift_ready = ? WHERE game_id = ? AND user_id = ?",
-                (new_value, game_id, user_id),
-            )
-            await db.commit()
-            return bool(new_value)
+        row = await self._fetchone(
+            "SELECT gift_ready FROM participants WHERE game_id = ? AND user_id = ?",
+            (game_id, user_id),
+        )
+        if row is None:
+            return None
+        new_value = 0 if int(row["gift_ready"]) else 1
+        await self._execute(
+            "UPDATE participants SET gift_ready = ? WHERE game_id = ? AND user_id = ?",
+            (new_value, game_id, user_id),
+        )
+        return bool(new_value)
 
     # ---------- Draw & Pairings ----------
 
@@ -402,6 +591,34 @@ class Database:
         Atomically save Secret Santa assignments and mark game as 'started'.
         Returns False if the game is no longer open.
         """
+        if self.is_postgres:
+            assert self._pool is not None
+            async with self._pool.acquire() as conn:
+                async with conn.transaction():
+                    status = await conn.fetchval(
+                        "SELECT status FROM games WHERE id = $1 FOR UPDATE",
+                        game_id,
+                    )
+                    if status is None or str(status) != "open":
+                        return False
+
+                    for santa_id, recipient_id in assignments.items():
+                        await conn.execute(
+                            """
+                            UPDATE participants
+                            SET recipient_user_id = $1
+                            WHERE game_id = $2 AND user_id = $3
+                            """,
+                            recipient_id,
+                            game_id,
+                            santa_id,
+                        )
+                    await conn.execute(
+                        "UPDATE games SET status = 'started' WHERE id = $1",
+                        game_id,
+                    )
+                    return True
+
         async with aiosqlite.connect(self.db_path) as db:
             cur = await db.execute(
                 "SELECT status FROM games WHERE id = ?",
@@ -430,36 +647,30 @@ class Database:
     async def get_recipient_for_santa(
         self, game_id: int, santa_user_id: int
     ) -> Optional[Participant]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                """
-                SELECT r.*
-                FROM participants s
-                INNER JOIN participants r
-                    ON r.game_id = s.game_id AND r.user_id = s.recipient_user_id
-                WHERE s.game_id = ? AND s.user_id = ?
-                """,
-                (game_id, santa_user_id),
-            )
-            row = await cur.fetchone()
-            return self._row_to_participant(row) if row else None
+        row = await self._fetchone(
+            """
+            SELECT r.*
+            FROM participants s
+            INNER JOIN participants r
+                ON r.game_id = s.game_id AND r.user_id = s.recipient_user_id
+            WHERE s.game_id = ? AND s.user_id = ?
+            """,
+            (game_id, santa_user_id),
+        )
+        return self._row_to_participant(row) if row else None
 
     async def get_santa_for_recipient(
         self, game_id: int, recipient_user_id: int
     ) -> Optional[Participant]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                """
-                SELECT *
-                FROM participants
-                WHERE game_id = ? AND recipient_user_id = ?
-                """,
-                (game_id, recipient_user_id),
-            )
-            row = await cur.fetchone()
-            return self._row_to_participant(row) if row else None
+        row = await self._fetchone(
+            """
+            SELECT *
+            FROM participants
+            WHERE game_id = ? AND recipient_user_id = ?
+            """,
+            (game_id, recipient_user_id),
+        )
+        return self._row_to_participant(row) if row else None
 
     async def get_all_pairings(self, game_id: int) -> List[Tuple[Participant, Participant]]:
         participants = await self.get_participants(game_id)
@@ -480,40 +691,33 @@ class Database:
         direction: str,
         text: str,
     ) -> None:
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
-                """
-                INSERT INTO anon_messages (
-                    game_id, sender_user_id, receiver_user_id, direction, text, created_at
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (game_id, sender_user_id, receiver_user_id, direction, text, _utc_now_iso()),
+        await self._execute(
+            """
+            INSERT INTO anon_messages (
+                game_id, sender_user_id, receiver_user_id, direction, text, created_at
             )
-            await db.commit()
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (game_id, sender_user_id, receiver_user_id, direction, text, _utc_now_iso()),
+        )
 
     # ---------- Reminders ----------
 
     async def get_active_games_with_date(self) -> List[Game]:
-        async with aiosqlite.connect(self.db_path) as db:
-            db.row_factory = aiosqlite.Row
-            cur = await db.execute(
-                """
-                SELECT *
-                FROM games
-                WHERE status = 'started'
-                  AND exchange_date != ''
-                  AND (reminded_3d = 0 OR reminded_1d = 0)
-                """
-            )
-            rows = await cur.fetchall()
-            return [self._row_to_game(row) for row in rows]
+        rows = await self._fetchall(
+            """
+            SELECT *
+            FROM games
+            WHERE status = 'started'
+              AND exchange_date != ''
+              AND (reminded_3d = 0 OR reminded_1d = 0)
+            """
+        )
+        return [self._row_to_game(row) for row in rows]
 
     async def mark_reminded(self, game_id: int, days_before: int) -> None:
         column = "reminded_3d" if days_before == 3 else "reminded_1d"
-        async with aiosqlite.connect(self.db_path) as db:
-            await db.execute(
-                f"UPDATE games SET {column} = 1 WHERE id = ?",
-                (game_id,),
-            )
-            await db.commit()
+        await self._execute(
+            f"UPDATE games SET {column} = 1 WHERE id = ?",
+            (game_id,),
+        )

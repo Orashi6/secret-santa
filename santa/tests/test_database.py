@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from bot.database import Database
+from bot.database import Database, convert_placeholders, normalize_postgres_dsn
 from bot.draw import generate_assignments
 
 
@@ -114,6 +114,22 @@ class TestDatabase(unittest.IsolatedAsyncioTestCase):
         await self.db.delete_game(game.id)
         self.assertIsNone(await self.db.get_game_by_id(game.id))
         self.assertEqual(await self.db.get_participants(game.id), [])
+
+    def test_neon_dsn_normalization_and_placeholders(self) -> None:
+        dsn, ssl_arg = normalize_postgres_dsn(
+            "postgres://u:p@ep-cool-123-pooler.us-east-2.aws.neon.tech/neondb"
+            "?sslmode=require&channel_binding=require"
+        )
+        self.assertEqual(
+            dsn,
+            "postgresql://u:p@ep-cool-123-pooler.us-east-2.aws.neon.tech/neondb",
+        )
+        self.assertEqual(ssl_arg, "require")
+
+        self.assertEqual(
+            convert_placeholders("SELECT * FROM games WHERE id = ? AND status = ?"),
+            "SELECT * FROM games WHERE id = $1 AND status = $2",
+        )
 
 
 if __name__ == "__main__":

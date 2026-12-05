@@ -64,7 +64,7 @@ async def set_bot_commands(bot: Bot) -> None:
 
 async def run_bot() -> None:
     config = load_config()
-    db = Database(config.db_path)
+    db = Database(config.db_path, database_url=config.database_url)
     await db.init()
 
     health_runner = await start_health_server()
@@ -91,6 +91,7 @@ async def run_bot() -> None:
         except asyncio.CancelledError:
             pass
         await bot.session.close()
+        await db.close()
         if health_runner is not None:
             await health_runner.cleanup()
 
