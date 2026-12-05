@@ -1,0 +1,15 @@
+[project]
+name = "secret-santa-bot"
+version = "1.0.0"
+description = "Secret Santa (Maxfiy Santa) Telegram bot with wishlist, anonymous chat, gift tracking, reminders, and UZ/RU/EN support."
+requires-python = ">=3.9"
+dependencies = [
+    "aiogram>=3.13.0,<4.0.0",
+    "aiosqlite>=0.20.0",
+    "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
