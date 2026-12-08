@@ -275,6 +275,68 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "only_organizer": "⚠️ Bu amal faqat o‘yin tashkilotchisi uchun.",
         "game_not_open": "⚠️ Bu amal faqat yig‘ilayotgan o‘yinda ishlaydi.",
         "game_not_started": "⚠️ Qur’a hali tashlanmagan.",
+        # Admin panel & broadcast
+        "admin_denied": "⛔ Sizda admin huquqi yo‘q.",
+        "admin_title": (
+            "🛡 <b>Admin panel</b>\n\n"
+            "Kerakli bo‘limni tanlang:"
+        ),
+        "admin_btn_stats": "📊 Statistika",
+        "admin_btn_broadcast": "📢 Broadcast",
+        "admin_btn_games": "🎄 So‘nggi o‘yinlar",
+        "admin_btn_users": "👥 Foydalanuvchilar",
+        "admin_btn_send_now": "✅ Yuborishni boshlash",
+        "admin_stats_text": (
+            "📊 <b>Bot statistikasi</b>\n\n"
+            "👥 Jami foydalanuvchilar: <b>{total_users}</b>\n"
+            "   🇺🇿 UZ: <b>{uz}</b> | 🇷🇺 RU: <b>{ru}</b> | 🇬🇧 EN: <b>{en}</b>\n\n"
+            "🎄 Jami o‘yinlar: <b>{total_games}</b>\n"
+            "   🟡 Yig‘ilmoqda: <b>{open_games}</b>\n"
+            "   🟢 Boshlangan: <b>{started_games}</b>\n"
+            "   🏁 Yakunlangan: <b>{finished_games}</b>\n\n"
+            "🎁 Jami ishtirokchilar: <b>{total_participants}</b>\n"
+            "💬 Anonim xabarlar: <b>{total_anon_messages}</b>\n"
+            "🗄 Baza: <code>{db_backend}</code>"
+        ),
+        "admin_games_header": (
+            "🎄 <b>So‘nggi {count} ta o‘yin</b>\n"
+            "<i>O‘chirish uchun o‘yin ustiga bosing:</i>"
+        ),
+        "admin_games_empty": "📭 Hozircha birorta ham o‘yin yaratilmagan.",
+        "admin_game_del_confirm": (
+            "⚠️ <b>Admin:</b> <b>{title}</b> (kod: <code>{code}</code>, {count} ishtirokchi) "
+            "o‘yinini o‘chirasizmi?"
+        ),
+        "admin_users_header": "👥 <b>So‘nggi {count} ta foydalanuvchi</b>\n\n{lines}",
+        "admin_users_empty": "📭 Hozircha foydalanuvchilar yo‘q.",
+        "admin_bc_choose_aud": (
+            "📢 <b>Broadcast (Xabar tarqatish)</b>\n\n"
+            "Xabar kimlarga yuborilsin?"
+        ),
+        "admin_aud_all": "👥 Barcha foydalanuvchilar",
+        "admin_aud_active": "🎮 Faol o‘yinlardagilar",
+        "admin_aud_uz": "🇺🇿 O‘zbek tili",
+        "admin_aud_ru": "🇷🇺 Rus tili",
+        "admin_aud_en": "🇬🇧 Ingliz tili",
+        "admin_bc_no_targets": "⚠️ Tanlangan auditoriyada foydalanuvchi topilmadi.",
+        "admin_bc_ask_content": (
+            "📢 Auditoriya: <b>{audience}</b> (<b>{count}</b> kishi)\n\n"
+            "Tarqatmoqchi bo‘lgan xabaringizni yuboring — matn, rasm, video, GIF yoki hujjat bo‘lishi mumkin:"
+        ),
+        "admin_bc_confirm": (
+            "👆 Yuqoridagi xabar <b>{audience}</b> auditoriyasiga — jami <b>{count}</b> nafar "
+            "foydalanuvchiga yuboriladi.\n\nTasdiqlaysizmi?"
+        ),
+        "admin_bc_already_running": "⏳ Hozir boshqa broadcast ketmoqda. Tugashini kuting.",
+        "admin_bc_started": "🚀 Broadcast boshlandi ({count} kishiga yuborilmoqda)...",
+        "admin_bc_done": (
+            "✅ <b>Broadcast yakunlandi!</b>\n\n"
+            "🎯 Jami: <b>{total}</b>\n"
+            "📨 Yetkazildi: <b>{sent}</b>\n"
+            "🚫 Bloklagan / topilmadi: <b>{blocked}</b>\n"
+            "⚠️ Boshqa xatolar: <b>{failed}</b>\n"
+            "⏱ Vaqt: <b>{elapsed:.1f} s</b>"
+        ),
     },
     "ru": {
         "private_only": (
@@ -530,6 +592,67 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "only_organizer": "⚠️ Это действие доступно только организатору игры.",
         "game_not_open": "⚠️ Это действие доступно только пока идёт набор участников.",
         "game_not_started": "⚠️ Жеребьёвка ещё не проведена.",
+        # Admin panel & broadcast
+        "admin_denied": "⛔ У вас нет прав администратора.",
+        "admin_title": (
+            "🛡 <b>Админ-панель</b>\n\n"
+            "Выберите нужный раздел:"
+        ),
+        "admin_btn_stats": "📊 Статистика",
+        "admin_btn_broadcast": "📢 Рассылка",
+        "admin_btn_games": "🎄 Последние игры",
+        "admin_btn_users": "👥 Пользователи",
+        "admin_btn_send_now": "✅ Начать рассылку",
+        "admin_stats_text": (
+            "📊 <b>Статистика бота</b>\n\n"
+            "👥 Всего пользователей: <b>{total_users}</b>\n"
+            "   🇺🇿 UZ: <b>{uz}</b> | 🇷🇺 RU: <b>{ru}</b> | 🇬🇧 EN: <b>{en}</b>\n\n"
+            "🎄 Всего игр: <b>{total_games}</b>\n"
+            "   🟡 Набор: <b>{open_games}</b>\n"
+            "   🟢 Идут: <b>{started_games}</b>\n"
+            "   🏁 Завершены: <b>{finished_games}</b>\n\n"
+            "🎁 Всего участий: <b>{total_participants}</b>\n"
+            "💬 Анонимных сообщений: <b>{total_anon_messages}</b>\n"
+            "🗄 База данных: <code>{db_backend}</code>"
+        ),
+        "admin_games_header": (
+            "🎄 <b>Последние {count} игр</b>\n"
+            "<i>Нажмите на игру, чтобы удалить её:</i>"
+        ),
+        "admin_games_empty": "📭 Игр пока нет.",
+        "admin_game_del_confirm": (
+            "⚠️ <b>Админ:</b> удалить игру <b>{title}</b> (код: <code>{code}</code>, {count} уч.)?"
+        ),
+        "admin_users_header": "👥 <b>Последние {count} пользователей</b>\n\n{lines}",
+        "admin_users_empty": "📭 Пользователей пока нет.",
+        "admin_bc_choose_aud": (
+            "📢 <b>Рассылка (Broadcast)</b>\n\n"
+            "Выберите аудиторию:"
+        ),
+        "admin_aud_all": "👥 Все пользователи",
+        "admin_aud_active": "🎮 В активных играх",
+        "admin_aud_uz": "🇺🇿 Узбекский язык",
+        "admin_aud_ru": "🇷🇺 Русский язык",
+        "admin_aud_en": "🇬🇧 Английский язык",
+        "admin_bc_no_targets": "⚠️ В выбранной аудитории нет пользователей.",
+        "admin_bc_ask_content": (
+            "📢 Аудитория: <b>{audience}</b> (<b>{count}</b> чел.)\n\n"
+            "Отправьте сообщение для рассылки — текст, фото, видео, GIF или файл:"
+        ),
+        "admin_bc_confirm": (
+            "👆 Сообщение выше будет отправлено аудитории <b>{audience}</b> — всего <b>{count}</b> чел.\n\n"
+            "Подтверждаете отправку?"
+        ),
+        "admin_bc_already_running": "⏳ Другая рассылка уже выполняется. Дождитесь завершения.",
+        "admin_bc_started": "🚀 Рассылка запущена (получателей: {count})...",
+        "admin_bc_done": (
+            "✅ <b>Рассылка завершена!</b>\n\n"
+            "🎯 Всего: <b>{total}</b>\n"
+            "📨 Доставлено: <b>{sent}</b>\n"
+            "🚫 Заблокировали / не найдены: <b>{blocked}</b>\n"
+            "⚠️ Прочие ошибки: <b>{failed}</b>\n"
+            "⏱ Время: <b>{elapsed:.1f} с</b>"
+        ),
     },
     "en": {
         "private_only": (
@@ -784,6 +907,67 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "only_organizer": "⚠️ Only the game organizer can do this.",
         "game_not_open": "⚠️ This action is only available while the game is open.",
         "game_not_started": "⚠️ The draw hasn't been run yet.",
+        # Admin panel & broadcast
+        "admin_denied": "⛔ You do not have admin permissions.",
+        "admin_title": (
+            "🛡 <b>Admin Panel</b>\n\n"
+            "Choose a section:"
+        ),
+        "admin_btn_stats": "📊 Statistics",
+        "admin_btn_broadcast": "📢 Broadcast",
+        "admin_btn_games": "🎄 Recent games",
+        "admin_btn_users": "👥 Users",
+        "admin_btn_send_now": "✅ Start broadcast",
+        "admin_stats_text": (
+            "📊 <b>Bot Statistics</b>\n\n"
+            "👥 Total users: <b>{total_users}</b>\n"
+            "   🇺🇿 UZ: <b>{uz}</b> | 🇷🇺 RU: <b>{ru}</b> | 🇬🇧 EN: <b>{en}</b>\n\n"
+            "🎄 Total games: <b>{total_games}</b>\n"
+            "   🟡 Open: <b>{open_games}</b>\n"
+            "   🟢 Started: <b>{started_games}</b>\n"
+            "   🏁 Finished: <b>{finished_games}</b>\n\n"
+            "🎁 Total participations: <b>{total_participants}</b>\n"
+            "💬 Anonymous messages: <b>{total_anon_messages}</b>\n"
+            "🗄 Database: <code>{db_backend}</code>"
+        ),
+        "admin_games_header": (
+            "🎄 <b>Last {count} games</b>\n"
+            "<i>Tap a game to delete it:</i>"
+        ),
+        "admin_games_empty": "📭 No games created yet.",
+        "admin_game_del_confirm": (
+            "⚠️ <b>Admin:</b> delete game <b>{title}</b> (code: <code>{code}</code>, {count} players)?"
+        ),
+        "admin_users_header": "👥 <b>Last {count} users</b>\n\n{lines}",
+        "admin_users_empty": "📭 No users yet.",
+        "admin_bc_choose_aud": (
+            "📢 <b>Broadcast</b>\n\n"
+            "Choose the target audience:"
+        ),
+        "admin_aud_all": "👥 All users",
+        "admin_aud_active": "🎮 Active game players",
+        "admin_aud_uz": "🇺🇿 Uzbek users",
+        "admin_aud_ru": "🇷🇺 Russian users",
+        "admin_aud_en": "🇬🇧 English users",
+        "admin_bc_no_targets": "⚠️ No users found in this audience.",
+        "admin_bc_ask_content": (
+            "📢 Audience: <b>{audience}</b> (<b>{count}</b> users)\n\n"
+            "Send the message you want to broadcast — text, photo, video, GIF, or document:"
+        ),
+        "admin_bc_confirm": (
+            "👆 The message above will be sent to <b>{audience}</b> — <b>{count}</b> users total.\n\n"
+            "Confirm broadcast?"
+        ),
+        "admin_bc_already_running": "⏳ Another broadcast is already running. Please wait for it to finish.",
+        "admin_bc_started": "🚀 Broadcast started (sending to {count} users)...",
+        "admin_bc_done": (
+            "✅ <b>Broadcast complete!</b>\n\n"
+            "🎯 Total: <b>{total}</b>\n"
+            "📨 Delivered: <b>{sent}</b>\n"
+            "🚫 Blocked / unavailable: <b>{blocked}</b>\n"
+            "⚠️ Other errors: <b>{failed}</b>\n"
+            "⏱ Elapsed: <b>{elapsed:.1f} s</b>"
+        ),
     },
 }
 

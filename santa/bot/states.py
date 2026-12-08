@@ -24,3 +24,8 @@ class EditProfileStates(StatesGroup):
 
 class AnonChatStates(StatesGroup):
     waiting_message = State()
+
+
+class AdminBroadcastStates(StatesGroup):
+    waiting_content = State()
+    confirming = State()

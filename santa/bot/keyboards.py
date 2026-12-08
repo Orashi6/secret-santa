@@ -349,3 +349,156 @@ def reply_to_recipient_kb(game_id: int, lang: str) -> InlineKeyboardMarkup:
             ]
         ]
     )
+
+
+# ---------- Admin Keyboards ----------
+
+
+def admin_menu_kb(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "admin_btn_stats"),
+                    callback_data="admin:stats",
+                ),
+                InlineKeyboardButton(
+                    text=t(lang, "admin_btn_broadcast"),
+                    callback_data="admin:broadcast",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "admin_btn_games"),
+                    callback_data="admin:games",
+                ),
+                InlineKeyboardButton(
+                    text=t(lang, "admin_btn_users"),
+                    callback_data="admin:users",
+                ),
+            ],
+        ]
+    )
+
+
+def admin_back_kb(lang: str, refresh_cb: str = "") -> InlineKeyboardMarkup:
+    row: List[InlineKeyboardButton] = []
+    if refresh_cb:
+        row.append(
+            InlineKeyboardButton(
+                text=t(lang, "btn_refresh"),
+                callback_data=refresh_cb,
+            )
+        )
+    row.append(
+        InlineKeyboardButton(
+            text=t(lang, "btn_back"),
+            callback_data="admin:menu",
+        )
+    )
+    return InlineKeyboardMarkup(inline_keyboard=[row])
+
+
+def admin_broadcast_audience_kb(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "admin_aud_all"),
+                    callback_data="admin:bc_aud:all",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "admin_aud_active"),
+                    callback_data="admin:bc_aud:active",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🇺🇿 UZ",
+                    callback_data="admin:bc_aud:uz",
+                ),
+                InlineKeyboardButton(
+                    text="🇷🇺 RU",
+                    callback_data="admin:bc_aud:ru",
+                ),
+                InlineKeyboardButton(
+                    text="🇬🇧 EN",
+                    callback_data="admin:bc_aud:en",
+                ),
+            ],
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "btn_back"),
+                    callback_data="admin:menu",
+                )
+            ],
+        ]
+    )
+
+
+def admin_broadcast_confirm_kb(lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "admin_btn_send_now"),
+                    callback_data="admin:bc_send",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "btn_cancel"),
+                    callback_data="admin:bc_cancel",
+                )
+            ],
+        ]
+    )
+
+
+def admin_games_kb(games: List[tuple[Game, int]], lang: str) -> InlineKeyboardMarkup:
+    status_icon = {"open": "🟡", "started": "🟢", "finished": "🏁"}
+    rows: List[List[InlineKeyboardButton]] = []
+    for game, count in games:
+        icon = status_icon.get(game.status, "🎄")
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{icon} {game.title} ({count}) [{game.code}]",
+                    callback_data=f"admin:game_del_ask:{game.id}",
+                )
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text=t(lang, "btn_refresh"),
+                callback_data="admin:games",
+            ),
+            InlineKeyboardButton(
+                text=t(lang, "btn_back"),
+                callback_data="admin:menu",
+            ),
+        ]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def admin_confirm_delete_game_kb(game_id: int, lang: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "btn_confirm_delete"),
+                    callback_data=f"admin:game_del_run:{game_id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=t(lang, "btn_back"),
+                    callback_data="admin:games",
+                )
+            ],
+        ]
+    )

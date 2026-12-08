@@ -11,6 +11,7 @@ Do‘stlar, oila yoki hamkasblar bilan **Secret Santa** o‘yinini tashkil qilis
 - **Sovg‘a holati:** Ishtirokchilar «✅ Sovg‘ani oldim» deb belgilaydi; tashkilotchi juftliklarni ko‘rmasdan kimlar tayyorligini kuzatib boradi.
 - **Avtomatik eslatmalar:** Sovg‘a topshirish kuniga 3 kun va 1 kun qolganda bot barchaga eslatma yuboradi.
 - **O‘yinni yakunlash:** O‘yin tugagach tashkilotchi uni sirni ochgan holda yoki ochmasdan yakunlashi mumkin.
+- **Admin panel va Broadcast (`/admin`):** Bot statistikasi, so‘nggi o‘yinlar/foydalanuvchilar hamda auditoriyani tanlab (barcha, faol o‘yinlardagilar yoki til bo‘yicha) matn/rasm/video xabar tarqatish (`ADMIN_IDS` orqali).
 - **3 ta til:** O‘zbekcha, Ruscha va Inglizcha (`/lang`).
 - **Maxfiylik:** Faqat shaxsiy chatda ishlaydi.
 

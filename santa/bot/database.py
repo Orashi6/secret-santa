@@ -41,6 +41,18 @@ class Participant:
     joined_at: str
 
 
+@dataclass(frozen=True)
+class BotStats:
+    total_users: int
+    total_games: int
+    open_games: int
+    started_games: int
+    finished_games: int
+    total_participants: int
+    total_anon_messages: int
+    users_by_lang: Dict[str, int]
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -748,3 +760,87 @@ class Database:
             f"UPDATE games SET {column} = 1 WHERE id = ?",
             (game_id,),
         )
+
+    # ---------- Admin & Broadcast Queries ----------
+
+    async def get_stats(self) -> BotStats:
+        users_row = await self._fetchone("SELECT COUNT(*) AS cnt FROM users")
+        participants_row = await self._fetchone("SELECT COUNT(*) AS cnt FROM participants")
+        anon_row = await self._fetchone("SELECT COUNT(*) AS cnt FROM anon_messages")
+        game_rows = await self._fetchall(
+            "SELECT status, COUNT(*) AS cnt FROM games GROUP BY status"
+        )
+        lang_rows = await self._fetchall(
+            "SELECT lang, COUNT(*) AS cnt FROM users GROUP BY lang"
+        )
+
+        status_counts: Dict[str, int] = {
+            str(r["status"]): int(r["cnt"]) for r in game_rows
+        }
+        users_by_lang: Dict[str, int] = {
+            str(r["lang"]): int(r["cnt"]) for r in lang_rows
+        }
+        open_games = status_counts.get("open", 0)
+        started_games = status_counts.get("started", 0)
+        finished_games = status_counts.get("finished", 0)
+
+        return BotStats(
+            total_users=int(users_row["cnt"]) if users_row else 0,
+            total_games=open_games + started_games + finished_games,
+            open_games=open_games,
+            started_games=started_games,
+            finished_games=finished_games,
+            total_participants=int(participants_row["cnt"]) if participants_row else 0,
+            total_anon_messages=int(anon_row["cnt"]) if anon_row else 0,
+            users_by_lang=users_by_lang,
+        )
+
+    async def get_all_user_ids(self, lang: Optional[str] = None) -> List[int]:
+        if lang:
+            rows = await self._fetchall(
+                "SELECT telegram_id FROM users WHERE lang = ? ORDER BY telegram_id ASC",
+                (lang,),
+            )
+        else:
+            rows = await self._fetchall(
+                "SELECT telegram_id FROM users ORDER BY telegram_id ASC"
+            )
+        return [int(r["telegram_id"]) for r in rows]
+
+    async def get_active_game_user_ids(self) -> List[int]:
+        rows = await self._fetchall(
+            """
+            SELECT DISTINCT p.user_id
+            FROM participants p
+            INNER JOIN games g ON g.id = p.game_id
+            WHERE g.status IN ('open', 'started')
+            ORDER BY p.user_id ASC
+            """
+        )
+        return [int(r["user_id"]) for r in rows]
+
+    async def get_recent_games(self, limit: int = 10) -> List[Tuple[Game, int]]:
+        rows = await self._fetchall(
+            """
+            SELECT g.*, COUNT(p.id) AS participant_count
+            FROM games g
+            LEFT JOIN participants p ON p.game_id = g.id
+            GROUP BY g.id
+            ORDER BY g.id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        )
+        return [(self._row_to_game(row), int(row["participant_count"])) for row in rows]
+
+    async def get_recent_users(self, limit: int = 15) -> List[Dict[str, Any]]:
+        rows = await self._fetchall(
+            """
+            SELECT telegram_id, username, full_name, lang, created_at
+            FROM users
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (limit,),
+        )
+        return [dict(r) for r in rows]
